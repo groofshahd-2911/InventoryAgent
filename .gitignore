@@ -1,0 +1,27 @@
+# Python environments, caches and local configuration
+.venv/
+venv/
+env/
+.env
+.env.*
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Local secrets and database credentials
+.secrets/
+secrets/
+credentials/
+credentials*.json
+secrets*.json
+*.pem
+*.key
+.pgpass
+pgpass.conf
+supabase/.temp/

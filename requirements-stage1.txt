@@ -1,0 +1,6 @@
+# Direct checkpoint dependencies verified on CPython 3.12.
+langgraph-checkpoint-postgres==3.2.1
+langgraph-checkpoint==4.3.0
+orjson==3.11.5
+psycopg[binary]==3.2.12
+psycopg-pool==3.2.7

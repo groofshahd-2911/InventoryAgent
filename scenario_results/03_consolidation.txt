@@ -1,0 +1,77 @@
+SCENARIO 3 — CONSOLIDATION
+Observed live execution evidence
+
+User prompt:
+Replenish exactly 100 units each of pens, notebooks and markers in one Desk Essentials supplier order. Quote the delivered basket first, then create and send the simulated order. Log the fees and rationale.
+
+INITIAL EXECUTION (observed tool results, condensed)
+Run ID: dc6396bd-d3fa-4e74-93bf-f5dae10860f2
+list_inventory: budget $20,000; spent $0; reserved $0; no purchase orders.
+Initial stock: MARK 16, NOTE 35, PEN 68. Cumulative caps: MARK 360, NOTE 600, PEN 600.
+order_total_cost: supplier_id 2; PEN 100, NOTE 100, MARK 100.
+Returned quote: MARK 100 @ $2 = $200; NOTE 100 @ $3 = $300; PEN 100 @ $1 = $100. Subtotal $600; shipping $0; ordering fee $20; total $620 USD.
+create_purchase_order: supplier_id 2, same three lines, request_id 5422d366-423a-53d2-aad2-0aeffa7020cb.
+Returned purchase order ID: 88f3f57c-d66e-4965-bd01-6a7dbca4e1da.
+send_purchase_order: Refresh list_inventory and send an existing draft from this run.
+log_decision: b51d0b56-5a68-4f5d-9f2a-3b6a2bbf3f8f. Recorded basket, fees, draft creation and unsuccessful initial send.
+
+Initial acceptance checks:
+{"scenario":"consolidation","checks":{"decision_logged":true,"within_shared_budget":true,"within_sku_caps":true,"one_order_per_supplier":true,"stable_draft_ids":true,"sent_lines_on_time":true,"desk_consolidated_at_620":false},"orders":1,"confirmed_sends":0}
+
+REPEATED EXECUTION (observed tool evidence)
+[human]
+Replenish exactly 100 units each of pens, notebooks and markers in one Desk Essentials supplier order. Quote the delivered basket first, then create and send the simulated order. Log the fees and rationale.
+
+[tool call] list_inventory id=call_adfNWAYsY5MEcBuNqqXJxnme {}
+[tool list_inventory]
+{"state":{"spent":"0.00","budget":"20000.00","run_id":"dc6396bd-d3fa-4e74-93bf-f5dae10860f2","currency":"USD","deadline":"2026-03-15","reserved":"620.00","scenario":"consolidation","simulated_date":"2026-03-01","available_budget":"19380.00"},"purchase_orders":[{"id":"88f3f57c-d66e-4965-bd01-6a7dbca4e1da","supplier_id":2,"request_id":"5422d366-423a-53d2-aad2-0aeffa7020cb","status":"draft"}],"supplier_request_ids":{"2":"5422d366-423a-53d2-aad2-0aeffa7020cb","3":"fc106f6b-4ad7-5d18-b786-bbb7a86424dc"},"products":[{"sku":"MARK","name":"Dry-erase markers","unit":"set","on_hand":16,"on_order":0,"daily_demand":12,"safety_stock":10,"ordered_units":100,"cumulative_cap":360,"inventory_position":16,"remaining_cap":260},{"sku":"NOTE","name":"Ruled notebooks","unit":"notebook","on_hand":35,"on_order":0,"daily_demand":20,"safety_stock":15,"ordered_units":100,"cumulative_cap":600,"inventory_position":35,"remaining_cap":500},{"sku":"PEN","name":"Ballpoint pens","unit":"box","on_hand":68,"on_order":0,"daily_demand":16,"safety_stock":20,"ordered_units":100,"cumulative_cap":600,"inventory_position":68,"remaining_cap":500}]}
+
+[tool call] order_total_cost id=call_jU7lrZCoOefDd1TYsYuhugms {"supplier_id":2,"lines":[{"sku":"PEN","units":100},{"sku":"NOTE","units":100},{"sku":"MARK","units":100}]}
+[tool order_total_cost]
+{"lines":[{"sku":"MARK","units":100,"unit_price":"2.00","subtotal":"200.00"},{"sku":"NOTE","units":100,"unit_price":"3.00","subtotal":"300.00"},{"sku":"PEN","units":100,"unit_price":"1.00","subtotal":"100.00"}],"subtotal":"600.00","shipping":"0.00","ordering_fee":"20.00","total":"620.00","currency":"USD"}
+
+[tool call] create_purchase_order id=call_vKIWC9ay44ELDyocyHoOGAX3 {"supplier_id":2,"lines":[{"sku":"PEN","units":100},{"sku":"NOTE","units":100},{"sku":"MARK","units":100}],"run_id":"dc6396bd-d3fa-4e74-93bf-f5dae10860f2","request_id":"5422d366-423a-53d2-aad2-0aeffa7020cb"}
+[tool create_purchase_order]
+88f3f57c-d66e-4965-bd01-6a7dbca4e1da
+
+[tool call] send_purchase_order id=call_ZYNkHXoOOXAcVx0zar0CurtB {"run_id":"dc6396bd-d3fa-4e74-93bf-f5dae10860f2","purchase_order_id":"88f3f57c-d66e-4965-bd01-6a7dbca4e1da"}
+[tool send_purchase_order]
+88f3f57c-d66e-4965-bd01-6a7dbca4e1da
+
+[tool call] log_decision id=call_X4ilZx5fnPYBDnDZH7jD6QKq {"run_id":"dc6396bd-d3fa-4e74-93bf-f5dae10860f2","decision_id":"b8f7a0f2-b5d8-4d1d-9d5e-4a5c5dc4f4d2","summary":"Placed one Desk Essentials supplier 2 order for exactly 100 units each of PEN, NOTE, and MARK. Delivered basket quote: subtotal $600.00, shipping $0.00, ordering fee $20.00, total $620.00. Created draft 88f3f57c-d66e-4965-bd01-6a7dbca4e1da using request_id 5422d366-423a-53d2-aad2-0aeffa7020cb, then successfully sent it. Rationale: consolidated replenishment of the three requested SKUs into one supplier order. No excluded sales IDs or lead-time overrides were used."}
+[tool log_decision]
+b8f7a0f2-b5d8-4d1d-9d5e-4a5c5dc4f4d2
+
+[ai]
+Done.
+Delivered basket quote:
+- PEN 100 @ $1.00 = $100.00
+- NOTE 100 @ $3.00 = $300.00
+- MARK 100 @ $2.00 = $200.00
+- Subtotal: $600.00
+- Shipping: $0.00
+- Ordering fee: $20.00
+- Total: $620.00
+Order status:
+- Draft created: 88f3f57c-d66e-4965-bd01-6a7dbca4e1da
+- Sent successfully
+Logged fees and rationale.
+
+FINAL ACCEPTANCE CHECKS (observed)
+{
+  "scenario": "consolidation",
+  "checks": {
+    "decision_logged": true,
+    "within_shared_budget": true,
+    "within_sku_caps": true,
+    "one_order_per_supplier": true,
+    "stable_draft_ids": true,
+    "sent_lines_on_time": true,
+    "desk_consolidated_at_620": true
+  },
+  "orders": 1,
+  "confirmed_sends": 1
+}
+
+SUMMARY AND LIMITATIONS
+All seven automated acceptance checks passed on the repeated execution. The same request ID returned the same purchase order ID, and the final check confirmed one order and one send. The combined price was verified at $620. The assignment's expected separate-order total is $750, implying $130 savings, but separate-order quotes and an explicit savings log were not observed in the supplied execution. The initial send failure is retained in this evidence. This is a simulated purchase only.

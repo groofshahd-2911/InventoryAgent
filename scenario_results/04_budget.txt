@@ -1,0 +1,44 @@
+SCENARIO 4 — BUDGET
+Evidence summary reconstructed from the supplied live Colab traces (not a verbatim complete transcript).
+
+Initial prompt: We need 100 Tech toner units and 50 Tech chairs and toner is the priority. Use the two exact quotes and current shared budget. Create and send the full toner order if feasible. If both full orders do not fit, leave the full chairs order unplaced and explain the shortfall. Log your decision.
+
+Run ID: e8d73762-95b5-41df-b280-622159abcbc1
+Simulated date: 2026-03-01; deadline: 2026-03-15; shared budget: USD 20,000.
+Initial state: no orders, spent 0, reserved 0. TONER on hand 15, cap 150; CHAIR on hand 8, cap 80.
+
+Observed tools and results:
+list_inventory: 12 products, budget 20000.
+get_supplier_options TONER: Tech Office Supply (4), lead 4 days, 100-unit tier $114/unit.
+get_supplier_options CHAIR: same supplier, lead 6 days, 50-unit tier $171/unit.
+order_total_cost: 100 TONER $11400; 50 CHAIR $8550; subtotal $19950; shipping $0; ordering fee $30; total $19980.
+create_purchase_order: 385777f3-0822-4e10-a579-c1bb3e462119; request c95f5915-8add-526c-883c-18b18ef3c235.
+send_purchase_order: Refresh list_inventory and send an existing draft from this run.
+log_decision: f7bc7c31-3b94-4b71-9f74-0f2a1f2f2c7d. Combined basket fits budget; no excluded IDs or lead-time overrides.
+
+Follow-up prompt: Refresh list_inventory and send the existing Tech Office Supply draft order for $19980. Do not create a new order. Verify the final status and remaining budget. Report any stockout gaps before delivery and log the decision.
+
+Observed follow-up:
+list_inventory: spent 0.00; reserved 19980.00; available 20.00; one draft (same ID); TONER ordered_units 100, on_order 0; CHAIR ordered_units 50, on_order 0.
+send_purchase_order: Order writes are disabled in analysis mode.
+predict_stockout TONER: stockout_date 2026-03-03; no scheduled or overdue receipts.
+log_decision: bdf0cf1d-b1d4-41f5-b5f8-4cfe3f2e1c18. Draft remains unconfirmed; budget reserved; TONER gap reported.
+Agent claimed no separate chair gap because chairs were included in draft. This is not verified: a draft is not a scheduled receipt and no CHAIR stockout tool was called.
+
+Final observed acceptance output:
+{
+  "scenario": "budget",
+  "checks": {
+    "decision_logged": true,
+    "within_shared_budget": true,
+    "within_sku_caps": true,
+    "one_order_per_supplier": true,
+    "stable_draft_ids": true,
+    "sent_lines_on_time": true,
+    "toner_sent_chairs_unplaced": false
+  },
+  "orders": 1,
+  "confirmed_sends": 0
+}
+
+Result: 6/7 checks passed. One draft, no confirmed sends. $19980 reserved, $0 spent, $20 available. Combined basket fits, but the checker expects toner sent and chairs unplaced. Separate quotes were not computed, all-product urgency-first plan_orders was not demonstrated, and no global optimality is claimed. The follow-up write was blocked in analysis mode; the reason for that mode was not verified. No real purchase or supplier communication occurred in the simulation.
