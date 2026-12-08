@@ -147,8 +147,10 @@ class InventoryTests(unittest.TestCase):
         result = service.predict_stockout("PEN")
         self.assertEqual(result["scheduled_receipts"], [{"date": "2026-03-02", "units": 40}])
         self.assertEqual(result["stockout_date"], "2026-03-06")
-        self.assertEqual(service.reorder_point("PEN", 3), {
-            "sku": "PEN", "inventory_position": 60, "reorder_point": "35", "reorder": False})
+        reorder = service.reorder_point("PEN", 3)
+        self.assertEqual((reorder["sku"], reorder["inventory_position"], reorder["reorder_point"], reorder["reorder"]),
+                         ("PEN", 60, "35", False))
+        self.assertEqual((reorder["on_hand_today"], reorder["receipts_in_lead_window"]), (20, 40))
 
     def test_fractional_average_depletes_on_exact_day(self):
         service = self.service(products=[stock("PEN", on_hand=1)], history=[sale("PEN", "2026-02-28", 30)])
@@ -209,13 +211,15 @@ class InventoryTests(unittest.TestCase):
     def test_notebook_receipt_uses_only_fixed_private_calls(self):
         from contextlib import nullcontext
         calls = []
-        cursor = SimpleNamespace(execute=lambda query, params: calls.append((query, params)), fetchone=lambda: (2,))
+        cursor = SimpleNamespace(execute=lambda query, params: calls.append((query, params)),
+                                 fetchone=lambda: {"received": 2})
         connection = SimpleNamespace(transaction=nullcontext, cursor=lambda: nullcontext(cursor))
         run = str(uuid4())
         self.assertEqual(receive_due(connection, run, "2026-03-10"), 2)
+        self.assertEqual(receive_due(connection, run), 2)
         self.assertEqual(calls, [
-            ("select inventory.advance_clock(%s::uuid,%s::date)", (run, date(2026, 3, 10))),
-            ("select inventory.receive_due_orders(%s::uuid)", (run,)),
+            ("select inventory.advance_clock_with_receipts(%s::uuid,%s::date) as received", (run, date(2026, 3, 10))),
+            ("select inventory.receive_due_orders(%s::uuid) as received", (run,)),
         ])
 
     def test_credential_and_override_fields_are_rejected(self):
@@ -238,6 +242,7 @@ class InventoryTests(unittest.TestCase):
             "list_inventory", "get_sales_history", "get_supplier_options", "get_supplier_messages",
             "estimate_demand", "calculate_eoq", "reorder_point", "predict_stockout",
             "order_total_cost", "plan_orders", "create_purchase_order", "send_purchase_order", "log_decision",
+            "cancel_order",
         })
         quote = tools["order_total_cost"]
         args = quote.args_schema.model_validate({"supplier_id": 2, "lines": [line("PEN", 100)]})
@@ -250,14 +255,14 @@ class InventoryTests(unittest.TestCase):
         service = self.service(products=[stock("PEN")], offers=[offer("PEN")])
         registered = build_model_tools(service)
         tools = {tool.name: tool for tool in registered}
-        self.assertEqual(len(registered), 13)
-        self.assertEqual(len(tools), 13)
+        self.assertEqual(len(registered), 14)
+        self.assertEqual(len(tools), 14)
         self.assertTrue(all(isinstance(tool, StructuredTool) for tool in registered))
         self.assertFalse({"reset_scenario", "receive_due", "advance_clock"} & tools.keys())
         prohibited_fields = {
             "client", "client_key", "supabase_key", "supabase_url", "credentials", "sql", "query",
             "budget", "budget_override", "quantity_cap", "cap_override", "quantity_cap_override",
-            "reset_scenario", "advance_clock", "receive_due", "receive_due_orders",
+            "reset_scenario", "advance_clock", "advance_clock_with_receipts", "receive_due", "receive_due_orders",
         }
         for tool in registered:
             schema = tool.get_input_schema().model_json_schema()

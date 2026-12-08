@@ -49,6 +49,8 @@ class SupabaseClientTests(unittest.TestCase):
             ("inventory_create_draft",
              {"p_run_id": run, "p_request_id": request_id, "p_supplier_id": 2, "p_lines": draft_lines}, po),
             ("inventory_send_order", {"p_run_id": run, "p_po_id": po}, po),
+            ("inventory_cancel_order", {"p_run_id": run, "p_po_id": po, "p_reason": "Delay"},
+             {"order_id": po, "outcome": "simulated_refund"}),
             ("inventory_record_decision", {"p_run_id": run, "p_decision_id": decision, "p_summary": "Audit."}, decision),
             ("inventory_reset", {"p_scenario": "budget"}, run),
         ]
@@ -69,6 +71,7 @@ class SupabaseClientTests(unittest.TestCase):
             self.assertEqual(service.list_inventory()["state"]["budget"], "20000.00")
             self.assertEqual(service.create_purchase_order(run, 2, draft_lines, request_id), po)
             self.assertEqual(service.send_purchase_order(run, po), po)
+            self.assertEqual(service.cancel_order(run, po, " Delay "), {"order_id": po, "outcome": "simulated_refund"})
             self.assertEqual(service.log_decision(run, decision, "Audit."), decision)
             self.assertEqual(reset_scenario(service, "budget"), run)
         self.assertIsNone(next(requests, None))

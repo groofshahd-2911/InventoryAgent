@@ -10,7 +10,7 @@ MODULES = (
     ("Deterministic inventory calculations", "calculations"),
     ("Supabase inventory service", "service"),
     ("Urgency-first order planning", "planning"),
-    ("The 13 model-facing tool schemas", "tools"),
+    ("The 14 model-facing tool schemas", "tools"),
     ("Private notebook operator utilities", "notebook"),
     ("Agent graph, model validation and PostgreSQL persistence", "graph"),
     ("Scenario prompts and outcome checks", "scenarios"),
@@ -114,12 +114,22 @@ if RUN_OUTCOME_CHECKS:
     section("Follow up on the same thread", """
 FOLLOW_UP = ""  # Example: Explain the supplier evidence you relied on.
 FOLLOW_UP_REPLENISH = False  # Enable only when the follow-up requests simulated ordering.
+FOLLOW_UP_CANCEL_ORDER_ID = None  # Set the exact order UUID only to authorize its cancellation.
 
 if FOLLOW_UP.strip():
     if not thread_id:
         raise ValueError("Create or restore a thread first")
-    run_turn(session, thread_id, FOLLOW_UP, replenish=FOLLOW_UP_REPLENISH)
-""")
+    run_turn(session, thread_id, FOLLOW_UP, replenish=FOLLOW_UP_REPLENISH,
+             cancel_order_id=FOLLOW_UP_CANCEL_ORDER_ID)
+""", "Use a separate follow-up to authorize a specific cancellation. Keep replenishment disabled on that turn.")
+    section("Configure the supplier message seed", """
+SUPPLIER_MESSAGE_SEED = None  # Set an integer before the first clock advance, or keep the existing seed.
+
+if SUPPLIER_MESSAGE_SEED is not None:
+    current_run = session.service.list_inventory()["state"]["run_id"]
+    set_supplier_message_seed(session.connection, current_run, SUPPLIER_MESSAGE_SEED)
+    print("Supplier message seed:", SUPPLIER_MESSAGE_SEED)
+""", "With the Task 3 migration installed, the seed persists across scenario resets. Use the same scenario and seed to replay the same notices.")
     section("Advance the clock and receive orders", """
 RUN_RECEIPT = False
 TARGET_DATE = None  # ISO date to advance, or None to receive through the existing clock.
@@ -132,7 +142,7 @@ if RUN_RECEIPT:
         print(f"Receipt outcome unconfirmed ({type(error).__name__}). Check the current clock and order statuses.")
     else:
         print("Orders received:", received)
-""", "This operator cell invokes only the private clock and receipt functions. Received POs update stock in the same transaction.")
+""", "With the Task 2 migration installed, advancing sells through the day before the target and receives orders due through the target. The target date remains unsold. A blank target receives orders due today without generating sales.")
     section("Close the checkpoint connection", """
 close_inventory_session(session)
 """, "Run when finished. To continue after reopening the runtime, keep the thread ID and skip scenario reset.")

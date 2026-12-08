@@ -1,0 +1,5 @@
+-r requirements-stage1.txt
+-r requirements-stage2.txt
+-r requirements-stage3.txt
+gradio==5.49.1
+pytest==8.4.2

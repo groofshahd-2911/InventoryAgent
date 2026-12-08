@@ -80,12 +80,11 @@ begin
         where (p->>'on_order')::integer=100) <> 3 then
     raise exception 'Send, budget transfer, or on_order mismatch';
   end if;
-  perform inventory.advance_clock(r,date '2026-03-06');
+  if inventory.advance_clock_with_receipts(r,date '2026-03-06') <> 0 then raise exception 'Order received early'; end if;
   if inventory.receive_due_orders(r) <> 0 then raise exception 'Order received early'; end if;
-  perform inventory.advance_clock(r,date '2026-03-07');
-  if inventory.receive_due_orders(r) <> 1 then raise exception 'Due order not received'; end if;
+  if inventory.advance_clock_with_receipts(r,date '2026-03-07') <> 1 then raise exception 'Due order not received'; end if;
   if inventory.receive_due_orders(r) <> 0 or public.inventory_send_order(r,po) is distinct from po
-    or (select on_hand from inventory.stock where sku='PEN') <> 168
+    or (select on_hand from inventory.stock where sku='PEN') <> 100
     or (select ordered_units from inventory.active_skus where sku='PEN') <> 100
     or not exists (select 1 from inventory.purchase_orders where id=po and status='received' and received_on='2026-03-07')
     or exists (select 1 from jsonb_array_elements(public.inventory_snapshot()->'active_products') p where (p->>'on_order')::integer<>0) then
@@ -212,9 +211,9 @@ begin
       end if;
     end loop;
   end loop;
-  for obj in select p.oid,n.nspname,p.proname,p.prosecdef from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  for obj in select p.oid,n.nspname,p.proname,p.prosecdef,p.prorettype from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where (n.nspname='public' and p.proname like 'inventory\_%') or n.nspname='inventory' loop
-    if obj.prosecdef or not has_function_privilege('service_role',obj.oid,'EXECUTE')
+    if obj.prosecdef or (obj.prorettype <> 'trigger'::regtype and not has_function_privilege('service_role',obj.oid,'EXECUTE'))
       or has_function_privilege('anon',obj.oid,'EXECUTE')
       or has_function_privilege('authenticated',obj.oid,'EXECUTE') then
       raise exception 'Unexpected RPC privilege or security mode for %.%',obj.nspname,obj.proname;

@@ -26,8 +26,16 @@ def reset_scenario(service, scenario):
         raise
 
 
+def set_supplier_message_seed(connection, run_id, seed):
+    """Set the operator's seed before the first advance of a fresh run."""
+    if type(seed) is not int or not -(2**31) <= seed < 2**31:
+        raise ValueError("Use a signed 32-bit integer for the supplier message seed")
+    with connection.transaction(), connection.cursor() as cursor:
+        cursor.execute("select inventory.set_supplier_message_seed(%s::uuid,%s::integer)", (_uuid(run_id), seed))
+
+
 def receive_due(connection, run_id, target_date=None):
-    """Advance the clock optionally, then receive due POs atomically.
+    """Advance the clock with daily sales and receipts, or receive today only.
 
     Pass a trusted psycopg connection whose active role can execute the
     private inventory functions. Keep connection credentials in notebook
@@ -35,8 +43,10 @@ def receive_due(connection, run_id, target_date=None):
     """
     run = _uuid(run_id)
     with connection.transaction(), connection.cursor() as cursor:
-        if target_date is not None:
-            cursor.execute("select inventory.advance_clock(%s::uuid,%s::date)", (run, _date(target_date)))
-        cursor.execute("select inventory.receive_due_orders(%s::uuid)", (run,))
+        if target_date is None:
+            cursor.execute("select inventory.receive_due_orders(%s::uuid) as received", (run,))
+        else:
+            cursor.execute("select inventory.advance_clock_with_receipts(%s::uuid,%s::date) as received",
+                           (run, _date(target_date)))
         row = cursor.fetchone()
-        return row["receive_due_orders"] if isinstance(row, dict) else row[0]
+        return row["received"] if isinstance(row, dict) else row[0]

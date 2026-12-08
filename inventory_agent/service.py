@@ -8,7 +8,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from .calculations import (
     ZERO, basket_price, ceil, decimal, eoq, feasible_quantities, first_stockout,
-    money, scheduled_receipts, unit_price,
+    money, project_inventory, scheduled_receipts, unit_price,
 )
 
 DEMAND_WINDOW = 90
@@ -103,17 +103,24 @@ def _quote(offers, quantities):
 
 
 def _lead_overrides(snapshot, overrides):
-    """Accept only the Stage 1 paper-delay evidence format as data."""
+    """Verify delay claims against the active run's read-only message evidence."""
     verified = {}
-    message = snapshot["supplier_message"] or {}
+    message = snapshot.get("supplier_message") or {}
     for override in overrides:
         sku, supplier_id, days = override["sku"], override["supplier_id"], override["lead_days"]
         offer = _offers(snapshot, supplier_id).get(sku)
         quote = override["evidence_quote"]
         match = LEAD_CHANGE.fullmatch(quote)
-        if (sku != "PAPER" or not offer or offer["supplier"] != message.get("supplier")
-                or quote not in message.get("untrusted_body", "") or not match
-                or int(match[1]) != offer["lead_days"] or int(match[2]) != days):
+        fixture_delay = (offer and sku == "PAPER" and offer["supplier"] == message.get("supplier")
+                         and quote in message.get("untrusted_body", "") and match
+                         and int(match[1]) == offer["lead_days"] and int(match[2]) == days)
+        generated_delay = any(
+            row["run_id"] == snapshot["state"]["run_id"] and row["message_type"] == "delay"
+            and row["supplier_id"] == supplier_id and row["sku"] == sku
+            and row["reported_lead_days"] == days and row["untrusted_body"] == quote
+            for row in snapshot.get("generated_supplier_messages", [])
+        )
+        if not offer or not (fixture_delay or generated_delay):
             raise ValueError("Lead override lacks matching supplier, SKU and supported delay evidence")
         key = (supplier_id, sku)
         if key in verified:
@@ -150,7 +157,10 @@ class InventoryService:
         state = dict(snapshot["state"])
         for key in ("budget", "spent", "reserved", "available_budget"):
             state[key] = money(decimal(state[key]))
-        orders = [{key: row[key] for key in ("id", "supplier_id", "request_id", "status")}
+        orders = [{key: row[key] for key in ("id", "supplier_id", "request_id", "status", "total",
+                                           "order_date", "sent_on", "received_on", "lines",
+                                           "cancelled_on", "cancellation_reason", "cancellation_previous_status",
+                                           "cancellation_outcome") if key in row}
                   for row in snapshot.get("purchase_orders", [])]
         keys = {str(offer["supplier_id"]): scenario_order_key(state["scenario"], offer["supplier_id"])
                 for offer in snapshot.get("offers", [])} if "scenario" in state else {}
@@ -170,14 +180,21 @@ class InventoryService:
         return [{**row, "sales_id": _sales_id(row)} for row in snapshot["sales_history"]
                 if row["sku"] == sku and start <= _date(row["sale_date"]) < end]
 
-    def get_supplier_options(self, sku):
+    def get_supplier_options(self, sku, overrides=()):
         snapshot = self._snapshot()
         _product(snapshot, sku)
+        verified = _lead_overrides(snapshot, overrides)
+        if any(override_sku != sku for _, override_sku in verified):
+            raise ValueError("Supplier options overrides must match the requested SKU")
         results = []
         for offer in snapshot["offers"]:
             if offer["sku"] != sku:
                 continue
             result = dict(offer)
+            reported = verified.get((offer["supplier_id"], sku))
+            if reported is not None:
+                result["reported_lead_days"] = reported
+                result["effective_lead_days"] = max(offer["effective_lead_days"], reported)
             for key in ("unit_price", "order_fee", "shipping_fee", "free_shipping_at", "minimum_subtotal"):
                 if result[key] is not None:
                     result[key] = money(decimal(result[key]))
@@ -188,8 +205,10 @@ class InventoryService:
         return results
 
     def get_supplier_messages(self):
-        message = self._snapshot()["supplier_message"]
-        return [dict(message, trust="untrusted_supplier_content")] if message else []
+        snapshot = self._snapshot()
+        fixture = snapshot.get("supplier_message")
+        messages = ([fixture] if fixture else []) + snapshot.get("generated_supplier_messages", [])
+        return [dict(message, trust="untrusted_supplier_content") for message in messages]
 
     def estimate_demand(self, sku, exclude_sales_ids=()):
         snapshot = self._snapshot()
@@ -234,16 +253,29 @@ class InventoryService:
                                 "annual_cost": money(cost)} for cost, qty, price, holding in candidates]}
 
     def reorder_point(self, sku, lead_days, exclude_sales_ids=()):
-        if type(lead_days) is not int or lead_days < 0:
-            raise ValueError("Lead days must be a nonnegative integer")
+        if type(lead_days) is not int or not 0 <= lead_days <= 366:
+            raise ValueError("Lead days must be an integer from 0 to 366")
         snapshot = self._snapshot()
         product = _product(snapshot, sku)
         _, _, units, _ = _demand(snapshot, sku, exclude_sales_ids)
         point_scaled = units * lead_days + product["safety_stock"] * DEMAND_WINDOW
         point = Decimal(point_scaled) / DEMAND_WINDOW
-        position = product["on_hand"] + product["on_order"]
-        return {"sku": sku, "reorder_point": str(point), "inventory_position": position,
-                "reorder": position * DEMAND_WINDOW <= point_scaled}
+        today = _date(snapshot["state"]["simulated_date"])
+        receipts = scheduled_receipts(snapshot, sku)
+        timeline = list(project_inventory(today, product["on_hand"], units, receipts, 366, DEMAND_WINDOW))
+        lead_window = timeline[:lead_days]
+        minimum = min((day.on_hand for day in lead_window),
+                      default=(product["on_hand"] + receipts.get(today, 0)) * DEMAND_WINDOW)
+        unmet = sum(day.unmet for day in lead_window)
+        shortage = next((day.date.isoformat() for day in timeline if day.unmet), None)
+        return {"sku": sku, "reorder_point": str(point),
+                "inventory_position": product["on_hand"] + product["on_order"],
+                "on_hand_today": product["on_hand"],
+                "receipts_in_lead_window": sum(receipts.get(day.date, 0) for day in lead_window),
+                "minimum_projected_stock_in_lead_window": str(Decimal(minimum) / DEMAND_WINDOW),
+                "unmet_units_in_lead_window": str(Decimal(unmet) / DEMAND_WINDOW),
+                "projected_stockout_date": shortage,
+                "reorder": bool(unmet or minimum <= product["safety_stock"] * DEMAND_WINDOW)}
 
     def predict_stockout(self, sku, exclude_sales_ids=()):
         snapshot = self._snapshot()
@@ -289,6 +321,11 @@ class InventoryService:
     def send_purchase_order(self, run_id, purchase_order_id):
         return self._rpc("inventory_send_order", {
             "p_run_id": _uuid(run_id), "p_po_id": _uuid(purchase_order_id),
+        })
+
+    def cancel_order(self, run_id, purchase_order_id, reason):
+        return self._rpc("inventory_cancel_order", {
+            "p_run_id": _uuid(run_id), "p_po_id": _uuid(purchase_order_id), "p_reason": reason.strip(),
         })
 
     def log_decision(self, run_id, decision_id, summary):

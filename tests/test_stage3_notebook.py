@@ -33,7 +33,7 @@ class ScriptedModel:
         self.steps = iter(steps)
 
     def bind_tools(self, tools, **kwargs):
-        assert len(tools) == 13
+        assert len(tools) == 14
         self.probe = kwargs.get("tool_choice") == "list_inventory"
         return self
 

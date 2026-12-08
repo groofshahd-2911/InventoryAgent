@@ -1,6 +1,7 @@
 """Deterministic inventory math and supplier pricing."""
 
 from datetime import date, timedelta
+from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
 ZERO = Decimal(0)
@@ -105,16 +106,27 @@ def scheduled_receipts(snapshot, sku):
     return receipts
 
 
-def first_stockout(today, on_hand, demand_units, receipts, horizon=366, demand_days=1):
-    """Return the first end-of-day depletion after start-of-day receipts."""
-    if not demand_units:
-        return None
+@dataclass(frozen=True)
+class ProjectionDay:
+    date: date
+    on_hand: int
+    unmet: int
+
+
+def project_inventory(today, on_hand, demand_units, receipts, horizon, demand_days=1):
+    """Project fulfilled and lost sales using integer units scaled by demand_days."""
     # Scale stock by the demand window to preserve exact depletion dates
     # even when average daily demand has a repeating decimal expansion.
     balance = on_hand * demand_days
     for offset in range(horizon):
         day = today + timedelta(days=offset)
-        balance += receipts.get(day, 0) * demand_days - demand_units
-        if balance <= 0:
-            return day
-    return None
+        available = balance + receipts.get(day, 0) * demand_days
+        balance = max(0, available - demand_units)
+        yield ProjectionDay(day, balance, max(0, demand_units - available))
+
+
+def first_stockout(today, on_hand, demand_units, receipts, horizon=366, demand_days=1):
+    """Return first end-of-day depletion, even if all demand that day was met."""
+    return next((day.date for day in project_inventory(today, on_hand, demand_units, receipts,
+                                                       horizon, demand_days)
+                 if demand_units and day.on_hand == 0), None)
